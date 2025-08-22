@@ -1,0 +1,45 @@
+// Test if statement with string comparison
+let x = "hello"
+if (x == "hello") {
+    print("x is hello")
+} else {
+    print("x is not hello")
+}
+
+// Test if-else with different conditions
+let y = "world"
+if (y != "world") {
+    print("y is not world")
+} else {
+    print("y is world")
+}
+
+// Test string comparison with different cases
+let name1 = "Alice"
+let name2 = "alice"
+if (name1 == name2) {
+    print("Names are the same")
+} else {
+    print("Names are different")
+}
+
+// Test string comparison with literals
+if ("test" == "test") {
+    print("String literals match")
+}
+
+// Test empty string comparison
+let empty = ""
+if (empty == "") {
+    print("String is empty")
+}
+
+if (5 <= 5) {
+    print("5 is greater than or equal to 4")
+}
+
+let a = 5 * 3
+print(a)
+
+let b = 4 / 2
+print(b)
