@@ -1,4 +1,4 @@
-module interpreter
+module github.com/crackc0der/interpreter
 
 go 1.25
 

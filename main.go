@@ -4,317 +4,12 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"github.com/crackc0der/interpreter/lexer"
 	"io"
 	"os"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 )
-
-type TokenType string
-
-const (
-	TOKEN_EOF     TokenType = "EOF"
-	TOKEN_ILLEGAL TokenType = "ILLEGAL"
-	TOKEN_NEWLINE TokenType = "NEWLINE"
-
-	// Literals
-	TOKEN_IDENT  TokenType = "IDENT"
-	TOKEN_STRING TokenType = "STRING"
-	TOKEN_NUMBER TokenType = "NUMBER"
-
-	// Operators
-	TOKEN_ASSIGN       TokenType = "="
-	TOKEN_EQUAL        TokenType = "=="
-	TOKEN_NOTEQUAL     TokenType = "!="
-	TOKEN_GREATER      TokenType = ">"
-	TOKEN_GREATEREQUAL TokenType = ">="
-	TOKEN_LESS         TokenType = "<"
-	TOKEN_LESSEQUAL    TokenType = "<="
-	TOKEN_PLUS         TokenType = "+"
-	TOKEN_MINUS        TokenType = "-"
-	TOKEN_MULTIPLY     TokenType = "*"
-	TOKEN_SLASH        TokenType = "/"
-	TOKEN_LPAREN       TokenType = "("
-	TOKEN_RPAREN       TokenType = ")"
-	TOKEN_LBRACE       TokenType = "{"
-	TOKEN_RBRACE       TokenType = "}"
-	TOKEN_SEMI         TokenType = ";"
-
-	// Keywords
-	TOKEN_LET   TokenType = "LET"
-	TOKEN_PRINT TokenType = "PRINT"
-	TOKEN_IF    TokenType = "IF"
-	TOKEN_ELSE  TokenType = "ELSE"
-)
-
-type Token struct {
-	Type    TokenType
-	Lexeme  string
-	Literal interface{}
-	Line    int
-	Column  int
-}
-
-var keywords = map[string]TokenType{
-	"let":   TOKEN_LET,
-	"print": TOKEN_PRINT,
-	"if":    TOKEN_IF,
-	"else":  TOKEN_ELSE,
-}
-
-type Lexer struct {
-	input     string
-	pos       int
-	line, col int
-}
-
-func NewLexer(s string) *Lexer {
-	return &Lexer{input: s, pos: 0, line: 1, col: 1}
-}
-
-func (l *Lexer) PrintTokens() {
-	l2 := &Lexer{input: l.input, pos: 0, line: 1, col: 1}
-	for {
-		tok := l2.NextToken()
-		fmt.Printf("Token: %+v\n", tok)
-		if tok.Type == TOKEN_EOF {
-			break
-		}
-	}
-}
-
-func (l *Lexer) NextToken() Token {
-	for {
-		if l.eof() {
-			return Token{Type: TOKEN_EOF, Lexeme: "", Line: l.line, Column: l.col}
-		}
-
-		r := l.peek()
-		if r == ' ' || r == '\t' || r == '\r' {
-			l.advance()
-			continue
-		}
-
-		if r == '/' && l.peekNext() == '/' {
-			for !l.eof() {
-				if l.peek() == '\n' {
-					break
-				}
-				l.advance()
-			}
-			continue
-		}
-
-		if r == '\n' {
-			line, col := l.line, l.col
-			l.advance()
-			return Token{Type: TOKEN_NEWLINE, Lexeme: "\n", Line: line, Column: col}
-		}
-
-		// Numbers
-		if unicode.IsDigit(r) {
-			line, col := l.line, l.col
-			start := l.pos
-
-			l.advance()
-
-			for l.pos < len(l.input) && unicode.IsDigit(l.peek()) {
-				l.advance()
-			}
-
-			numStr := l.input[start:l.pos]
-
-			return Token{Type: TOKEN_NUMBER, Lexeme: numStr, Line: line, Column: col}
-		}
-
-		switch r {
-		case '=':
-			line, col := l.line, l.col
-			l.advance()
-			if l.peek() == '=' {
-				l.advance()
-				return Token{Type: TOKEN_EQUAL, Lexeme: "==", Line: line, Column: col}
-			}
-			return Token{Type: TOKEN_ASSIGN, Lexeme: "=", Line: line, Column: col}
-		case '!':
-			line, col := l.line, l.col
-			l.advance()
-			if l.peek() == '=' {
-				l.advance()
-				return Token{Type: TOKEN_NOTEQUAL, Lexeme: "!=", Line: line, Column: col}
-			}
-			return Token{Type: TOKEN_ILLEGAL, Lexeme: "!", Line: line, Column: col}
-		case '>':
-			line, col := l.line, l.col
-			l.advance()
-			if l.peek() == '=' {
-				l.advance()
-				return Token{Type: TOKEN_GREATEREQUAL, Lexeme: ">=", Line: line, Column: col}
-			}
-			return Token{Type: TOKEN_GREATER, Lexeme: ">", Line: line, Column: col}
-		case '<':
-			line, col := l.line, l.col
-			l.advance()
-			if l.peek() == '=' {
-				l.advance()
-				return Token{Type: TOKEN_LESSEQUAL, Lexeme: "<=", Line: line, Column: col}
-			}
-			return Token{Type: TOKEN_LESS, Lexeme: "<", Line: line, Column: col}
-		case '(':
-			line, col := l.line, l.col
-			l.advance()
-			return Token{Type: TOKEN_LPAREN, Lexeme: "(", Line: line, Column: col}
-		case ')':
-			line, col := l.line, l.col
-			l.advance()
-			return Token{Type: TOKEN_RPAREN, Lexeme: ")", Line: line, Column: col}
-		case '+':
-			line, col := l.line, l.col
-			l.advance()
-			return Token{Type: TOKEN_PLUS, Lexeme: "+", Line: line, Column: col}
-		case '-':
-			line, col := l.line, l.col
-			l.advance()
-			return Token{Type: TOKEN_MINUS, Lexeme: "-", Line: line, Column: col}
-		case '*':
-			line, col := l.line, l.col
-			l.advance()
-			return Token{Type: TOKEN_MULTIPLY, Lexeme: "*", Line: line, Column: col}
-		case '/':
-			line, col := l.line, l.col
-			l.advance()
-			return Token{Type: TOKEN_SLASH, Lexeme: "/", Line: line, Column: col}
-		case '{':
-			line, col := l.line, l.col
-			l.advance()
-			return Token{Type: TOKEN_LBRACE, Lexeme: "{", Line: line, Column: col}
-		case '}':
-			line, col := l.line, l.col
-			l.advance()
-			return Token{Type: TOKEN_RBRACE, Lexeme: "}", Line: line, Column: col}
-		case ';':
-			line, col := l.line, l.col
-			l.advance()
-			return Token{Type: TOKEN_SEMI, Lexeme: ";", Line: line, Column: col}
-		}
-
-		if r == '"' {
-			return l.scanString()
-		}
-
-		if isIdentStart(r) {
-			return l.scanIdent()
-		}
-
-		line, col := l.line, l.col
-		lex := string(r)
-		l.advance()
-		return Token{Type: TOKEN_ILLEGAL, Lexeme: lex, Line: line, Column: col}
-	}
-}
-
-func (l *Lexer) scanIdent() Token {
-	startLine, startCol := l.line, l.col
-	var b strings.Builder
-	for !l.eof() {
-		r := l.peek()
-		if !(isIdentPart(r)) {
-			break
-		}
-		b.WriteRune(r)
-		l.advance()
-	}
-	lex := b.String()
-	if kw, ok := keywords[lex]; ok {
-		return Token{Type: kw, Lexeme: lex, Line: startLine, Column: startCol}
-	}
-	return Token{Type: TOKEN_IDENT, Lexeme: lex, Line: startLine, Column: startCol}
-}
-
-func (l *Lexer) scanString() Token {
-	startLine, startCol := l.line, l.col
-	l.advance()
-	var out strings.Builder
-	for !l.eof() {
-		r := l.peek()
-		if r == '"' {
-			l.advance()
-			return Token{Type: TOKEN_STRING, Lexeme: "<string>", Literal: out.String(), Line: startLine, Column: startCol}
-		}
-		if r == '\\' {
-			l.advance()
-			if l.eof() {
-				break
-			}
-			esc := l.peek()
-			switch esc {
-			case 'n':
-				out.WriteByte('\n')
-			case 'r':
-				out.WriteByte('\r')
-			case 't':
-				out.WriteByte('\t')
-			case '"':
-				out.WriteByte('"')
-			case '\\':
-				out.WriteByte('\\')
-			default:
-				line, col := l.line, l.col
-				l.advance()
-				return Token{Type: TOKEN_ILLEGAL, Lexeme: "\\" + string(esc), Line: line, Column: col}
-			}
-			l.advance()
-			continue
-		}
-		out.WriteRune(r)
-		l.advance()
-	}
-	return Token{Type: TOKEN_ILLEGAL, Lexeme: "unterminated string", Line: startLine, Column: startCol}
-}
-
-func (l *Lexer) eof() bool { return l.pos >= len(l.input) }
-
-func (l *Lexer) peek() rune {
-	if l.eof() {
-		return 0
-	}
-	r, _ := utf8.DecodeRuneInString(l.input[l.pos:])
-	return r
-}
-
-func (l *Lexer) peekNext() rune {
-	if l.eof() {
-		return 0
-	}
-	_, w := utf8.DecodeRuneInString(l.input[l.pos:])
-	if l.pos+w >= len(l.input) {
-		return 0
-	}
-	r, _ := utf8.DecodeRuneInString(l.input[l.pos+w:])
-	return r
-}
-
-func (l *Lexer) advance() rune {
-	r, w := utf8.DecodeRuneInString(l.input[l.pos:])
-	l.pos += w
-	if r == '\n' {
-		l.line++
-		l.col = 1
-	} else {
-		l.col++
-	}
-	return r
-}
-
-func isIdentStart(r rune) bool {
-	return r == '_' || unicode.IsLetter(r)
-}
-
-func isIdentPart(r rune) bool {
-	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
-}
 
 type (
 	Stmt interface{ isStmt() }
@@ -351,7 +46,7 @@ type (
 	Ident    struct{ Name string }
 	Binary   struct {
 		Left     Expr
-		Operator TokenType
+		Operator lexer.TokenType
 		Right    Expr
 	}
 )
@@ -361,27 +56,27 @@ func (Ident) isExpr()    {}
 func (Binary) isExpr()   {}
 func (ExprStmt) isStmt() {}
 
-func (p *Parser) peekN(n int) Token {
+func (p *Parser) peekN(n int) lexer.Token {
 	if p.current+n >= len(p.tokens) {
-		return Token{Type: TOKEN_EOF}
+		return lexer.Token{Type: lexer.TokenEof}
 	}
 	return p.tokens[p.current+n]
 }
 
 type Parser struct {
-	tokens  []Token
+	tokens  []lexer.Token
 	current int
 	errs    []error
 }
 
-func NewParser(tokens []Token) *Parser { return &Parser{tokens: tokens} }
+func NewParser(tokens []lexer.Token) *Parser { return &Parser{tokens: tokens} }
 
 func (p *Parser) parse() ([]Stmt, []error) {
 	var stmts []Stmt
 	p.current = 0
 
 	for !p.isAtEnd() {
-		for p.match(TOKEN_NEWLINE, TOKEN_SEMI) {
+		for p.match(lexer.TokenNewline, lexer.TokenSemi) {
 		}
 		if p.isAtEnd() {
 			break
@@ -400,18 +95,18 @@ func (p *Parser) parse() ([]Stmt, []error) {
 }
 
 func (p *Parser) statement() (Stmt, error) {
-	if p.match(TOKEN_IF) {
+	if p.match(lexer.TokenIf) {
 		return p.ifStatement()
 	}
-	if p.match(TOKEN_LET) {
+	if p.match(lexer.TokenLet) {
 		return p.varDecl()
 	}
-	if p.check(TOKEN_PRINT) {
+	if p.check(lexer.TokenPrint) {
 		return p.printCall()
 	}
-	if p.check(TOKEN_IDENT) {
+	if p.check(lexer.TokenIdent) {
 		nameTok := p.advance()
-		if !p.match(TOKEN_ASSIGN) {
+		if !p.match(lexer.TokenAssign) {
 			return nil, p.errorAt(nameTok, "expected '=' after identifier")
 		}
 		ex, err := p.expr()
@@ -424,14 +119,14 @@ func (p *Parser) statement() (Stmt, error) {
 }
 
 func (p *Parser) ifStatement() (Stmt, error) {
-	p.consume(TOKEN_LPAREN, "expected '(' after 'if'")
+	p.consume(lexer.TokenLparen, "expected '(' after 'if'")
 	condition, err := p.expr()
 	if err != nil {
 		return nil, err
 	}
-	p.consume(TOKEN_RPAREN, "expected ')' after if condition")
+	p.consume(lexer.TokenRparen, "expected ')' after if condition")
 
-	if !p.match(TOKEN_LBRACE) {
+	if !p.match(lexer.TokenLbrace) {
 		return nil, p.errorHere("expected '{' before then branch")
 	}
 	thenBranch, err := p.block()
@@ -440,8 +135,8 @@ func (p *Parser) ifStatement() (Stmt, error) {
 	}
 
 	var elseBranch []Stmt
-	if p.match(TOKEN_ELSE) {
-		if !p.match(TOKEN_LBRACE) {
+	if p.match(lexer.TokenElse) {
+		if !p.match(lexer.TokenLbrace) {
 			return nil, p.errorHere("expected '{' before else branch")
 		}
 		elseBranch, err = p.block()
@@ -458,11 +153,11 @@ func (p *Parser) ifStatement() (Stmt, error) {
 }
 
 func (p *Parser) varDecl() (Stmt, error) {
-	nameTok := p.consume(TOKEN_IDENT, "expected identifier after 'let'")
+	nameTok := p.consume(lexer.TokenIdent, "expected identifier after 'let'")
 	if nameTok == nil {
 		return nil, p.lastErr()
 	}
-	if !p.match(TOKEN_ASSIGN) {
+	if !p.match(lexer.TokenAssign) {
 		return nil, p.errorHere("expected '=' after variable name")
 	}
 	ex, err := p.expr()
@@ -473,14 +168,14 @@ func (p *Parser) varDecl() (Stmt, error) {
 }
 
 func (p *Parser) printCall() (Stmt, error) {
-	kw := p.consume(TOKEN_PRINT, "internal error: expected 'print'")
+	kw := p.consume(lexer.TokenPrint, "internal error: expected 'print'")
 	_ = kw
-	p.consumeMust(TOKEN_LPAREN, "expected '(' after 'print'")
+	p.consumeMust(lexer.TokenLparen, "expected '(' after 'print'")
 	ex, err := p.expr()
 	if err != nil {
 		return nil, err
 	}
-	p.consume(TOKEN_RPAREN, "expected ')' after expression")
+	p.consume(lexer.TokenRparen, "expected ')' after expression")
 	return &PrintStmt{Expression: ex}, nil
 }
 
@@ -494,7 +189,7 @@ func (p *Parser) equality() (Expr, error) {
 		return nil, err
 	}
 
-	for p.match(TOKEN_EQUAL, TOKEN_NOTEQUAL) {
+	for p.match(lexer.TokenEqual, lexer.TokenNotEqual) {
 		operator := p.previous()
 		right, err := p.comparison()
 		if err != nil {
@@ -512,7 +207,7 @@ func (p *Parser) comparison() (Expr, error) {
 		return nil, err
 	}
 
-	for p.match(TOKEN_GREATER, TOKEN_GREATEREQUAL, TOKEN_LESS, TOKEN_LESSEQUAL) {
+	for p.match(lexer.TokenGreater, lexer.TokenGreaterEqual, lexer.TokenLess, lexer.TokenLessEqual) {
 		operator := p.previous()
 		right, err := p.term()
 		if err != nil {
@@ -530,7 +225,7 @@ func (p *Parser) term() (Expr, error) {
 		return nil, err
 	}
 
-	for p.match(TOKEN_PLUS, TOKEN_MINUS) {
+	for p.match(lexer.TokenPlus, lexer.TokenMinus) {
 		operator := p.previous()
 		right, err := p.factor()
 		if err != nil {
@@ -548,7 +243,7 @@ func (p *Parser) factor() (Expr, error) {
 		return nil, err
 	}
 
-	for p.match(TOKEN_MULTIPLY, TOKEN_SLASH) {
+	for p.match(lexer.TokenMultiply, lexer.TokenSlash) {
 		operator := p.previous()
 		right, err := p.primary()
 		if err != nil {
@@ -561,24 +256,24 @@ func (p *Parser) factor() (Expr, error) {
 }
 
 func (p *Parser) primary() (Expr, error) {
-	if p.match(TOKEN_STRING) {
+	if p.match(lexer.TokenString) {
 		t := p.previous()
 		return &StrLit{Value: t.Literal.(string)}, nil
 	}
-	if p.match(TOKEN_NUMBER) {
+	if p.match(lexer.TokenNumber) {
 		t := p.previous()
 		return &StrLit{Value: t.Lexeme}, nil
 	}
-	if p.match(TOKEN_IDENT) {
+	if p.match(lexer.TokenIdent) {
 		t := p.previous()
 		return &Ident{Name: t.Lexeme}, nil
 	}
-	if p.match(TOKEN_LPAREN) {
+	if p.match(lexer.TokenLparen) {
 		expr, err := p.expr()
 		if err != nil {
 			return nil, err
 		}
-		p.consume(TOKEN_RPAREN, "expected ')' after expression")
+		p.consume(lexer.TokenRparen, "expected ')' after expression")
 		return expr, nil
 	}
 	return nil, p.errorHere("expected expression")
@@ -587,10 +282,10 @@ func (p *Parser) primary() (Expr, error) {
 func (p *Parser) block() ([]Stmt, error) {
 	var statements []Stmt
 
-	for !p.check(TOKEN_RBRACE) && !p.isAtEnd() {
-		for p.match(TOKEN_NEWLINE, TOKEN_SEMI) {
+	for !p.check(lexer.TokenRbrace) && !p.isAtEnd() {
+		for p.match(lexer.TokenNewline, lexer.TokenSemi) {
 		}
-		if p.check(TOKEN_RBRACE) {
+		if p.check(lexer.TokenRbrace) {
 			break
 		}
 
@@ -603,7 +298,7 @@ func (p *Parser) block() ([]Stmt, error) {
 		p.consumeTerminators()
 	}
 
-	if !p.check(TOKEN_RBRACE) && !p.isAtEnd() {
+	if !p.check(lexer.TokenRbrace) && !p.isAtEnd() {
 		return nil, p.errorHere("expected '}' at end of block")
 	}
 	p.advance()
@@ -618,7 +313,7 @@ func (p *Parser) expressionStatement() (Stmt, error) {
 	return &ExprStmt{Expression: expr}, nil
 }
 
-func (p *Parser) consume(tt TokenType, msg string) *Token {
+func (p *Parser) consume(tt lexer.TokenType, msg string) *lexer.Token {
 	if p.check(tt) {
 		t := p.advance()
 		return &t
@@ -627,7 +322,7 @@ func (p *Parser) consume(tt TokenType, msg string) *Token {
 	return nil
 }
 
-func (p *Parser) consumeMust(tt TokenType, msg string) {
+func (p *Parser) consumeMust(tt lexer.TokenType, msg string) {
 	if p.check(tt) {
 		p.advance()
 		return
@@ -636,11 +331,11 @@ func (p *Parser) consumeMust(tt TokenType, msg string) {
 }
 
 func (p *Parser) consumeTerminators() {
-	for p.match(TOKEN_NEWLINE, TOKEN_SEMI) {
+	for p.match(lexer.TokenNewline, lexer.TokenSemi) {
 	}
 }
 
-func (p *Parser) match(types ...TokenType) bool {
+func (p *Parser) match(types ...lexer.TokenType) bool {
 	for _, tt := range types {
 		if p.check(tt) {
 			p.advance()
@@ -650,31 +345,31 @@ func (p *Parser) match(types ...TokenType) bool {
 	return false
 }
 
-func (p *Parser) check(tt TokenType) bool {
+func (p *Parser) check(tt lexer.TokenType) bool {
 	if p.isAtEnd() {
 		return false
 	}
 	return p.peek().Type == tt
 }
 
-func (p *Parser) advance() Token {
+func (p *Parser) advance() lexer.Token {
 	if !p.isAtEnd() {
 		p.current++
 	}
 	return p.previous()
 }
 
-func (p *Parser) isAtEnd() bool { return p.peek().Type == TOKEN_EOF }
+func (p *Parser) isAtEnd() bool { return p.peek().Type == lexer.TokenEof }
 
-func (p *Parser) peek() Token     { return p.tokens[p.current] }
-func (p *Parser) previous() Token { return p.tokens[p.current-1] }
+func (p *Parser) peek() lexer.Token     { return p.tokens[p.current] }
+func (p *Parser) previous() lexer.Token { return p.tokens[p.current-1] }
 
 func (p *Parser) errorHere(msg string) error {
 	t := p.peek()
 	return fmt.Errorf("[line %d, column %d] %s", t.Line, t.Column, msg)
 }
 
-func (p *Parser) errorAt(t Token, msg string) error {
+func (p *Parser) errorAt(t lexer.Token, msg string) error {
 	return fmt.Errorf("[line %d, column %d] %s", t.Line, t.Column, msg)
 }
 
@@ -687,7 +382,7 @@ func (p *Parser) lastErr() error {
 
 func (p *Parser) synchronize() {
 	for !p.isAtEnd() {
-		if p.match(TOKEN_NEWLINE, TOKEN_SEMI) {
+		if p.match(lexer.TokenNewline, lexer.TokenSemi) {
 			return
 		}
 		p.advance()
@@ -788,28 +483,28 @@ func eval(expr Expr, env *Env) (string, error) {
 		}
 
 		switch e.Operator {
-		case TOKEN_PLUS:
+		case lexer.TokenPlus:
 			if isNumeric(left) && isNumeric(right) {
 				leftNum, _ := strconv.Atoi(left)
 				rightNum, _ := strconv.Atoi(right)
 				return strconv.Itoa(leftNum + rightNum), nil
 			}
 			return left + right, nil
-		case TOKEN_MINUS:
+		case lexer.TokenMinus:
 			if isNumeric(left) && isNumeric(right) {
 				leftNum, _ := strconv.Atoi(left)
 				rightNum, _ := strconv.Atoi(right)
 				return strconv.Itoa(leftNum - rightNum), nil
 			}
 			return "", errors.New("for operator minus you need use only digits")
-		case TOKEN_MULTIPLY:
+		case lexer.TokenMultiply:
 			if isNumeric(left) && isNumeric(right) {
 				leftNum, _ := strconv.Atoi(left)
 				rightNum, _ := strconv.Atoi(right)
 				return strconv.Itoa(leftNum * rightNum), nil
 			}
 			return "", errors.New("for operator multiply you need use only digits")
-		case TOKEN_SLASH:
+		case lexer.TokenSlash:
 			if isNumeric(left) && isNumeric(right) {
 				leftNum, _ := strconv.Atoi(left)
 				rightNum, _ := strconv.Atoi(right)
@@ -819,27 +514,27 @@ func eval(expr Expr, env *Env) (string, error) {
 				return strconv.Itoa(leftNum / rightNum), nil
 			}
 			return "", errors.New("for operator devide you need use only digits")
-		case TOKEN_EQUAL:
+		case lexer.TokenEqual:
 			return fmt.Sprintf("%t", left == right), nil
-		case TOKEN_NOTEQUAL:
+		case lexer.TokenNotEqual:
 			return fmt.Sprintf("%t", left != right), nil
-		case TOKEN_GREATER:
+		case lexer.TokenGreater:
 			if isNumeric(left) && isNumeric(right) {
 				leftNum, _ := strconv.Atoi(left)
 				rightNum, _ := strconv.Atoi(right)
 				return fmt.Sprintf("%t", leftNum > rightNum), nil
 			}
 			return fmt.Sprintf("%t", left > right), nil
-		case TOKEN_GREATEREQUAL:
+		case lexer.TokenGreaterEqual:
 			if isNumeric(left) && isNumeric(right) {
 				leftNum, _ := strconv.Atoi(left)
 				rightNum, _ := strconv.Atoi(right)
 				return fmt.Sprintf("%t", leftNum >= rightNum), nil
 			}
 			return fmt.Sprintf("%t", left >= right), nil
-		case TOKEN_LESS:
+		case lexer.TokenLess:
 			return fmt.Sprintf("%t", left < right), nil
-		case TOKEN_LESSEQUAL:
+		case lexer.TokenLessEqual:
 			return fmt.Sprintf("%t", left <= right), nil
 		default:
 			return "", fmt.Errorf("unsupported operator: %s", e.Operator)
@@ -857,7 +552,7 @@ func main() {
 	if len(args) > 0 {
 		data, err := os.ReadFile(args[0])
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error reading file: %v\n", err)
+			_, _ = fmt.Fprintf(os.Stderr, "Error reading file: %v\n", err)
 			os.Exit(1)
 		}
 		input = string(data)
@@ -867,16 +562,16 @@ func main() {
 	}
 
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Input error: %v\n", err)
+		_, _ = fmt.Fprintf(os.Stderr, "Input error: %v\n", err)
 		os.Exit(1)
 	}
 
-	lexer := NewLexer(input)
-	var tokens []Token
+	lex := lexer.NewLexer(input)
+	var tokens []lexer.Token
 	for {
-		tok := lexer.NextToken()
+		tok := lex.NextToken()
 		tokens = append(tokens, tok)
-		if tok.Type == TOKEN_EOF {
+		if tok.Type == lexer.TokenEof {
 			break
 		}
 	}
@@ -885,7 +580,7 @@ func main() {
 	stmts, errs := parser.parse()
 	if len(errs) > 0 {
 		for _, e := range errs {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", e)
+			_, _ = fmt.Fprintf(os.Stderr, "Error: %v\n", e)
 		}
 		os.Exit(1)
 	}
@@ -894,7 +589,7 @@ func main() {
 	for _, stmt := range stmts {
 		_, err := parser.execute(stmt, env)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			_, _ = fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)
 		}
 	}
